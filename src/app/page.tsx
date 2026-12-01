@@ -42,7 +42,7 @@ export default function HomePage() {
   };
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-4 py-12">
+    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-4 py-12">
       <MasterPinBar className="mb-8" />
 
       <div className="mb-8 text-center">
@@ -120,7 +120,7 @@ export default function HomePage() {
           </p>
         </div>
       </div>
-      <div className="text-center"><p>Build by APCREATIONZ</p></div>
+      <div className="text-center mt-20"><p className="text-zinc-400 text-sm">Build by APCREATIONZ</p></div>
     </main>
   );
 }

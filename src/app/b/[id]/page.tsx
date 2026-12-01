@@ -504,7 +504,7 @@ export default function BucketPage() {
 
   if (loading && !bucket) {
     return (
-      <main className="flex min-h-screen items-center justify-center">
+      <main className="flex w-full flex-1 items-center justify-center">
         <div className="flex items-center gap-2 text-zinc-400">
           <RefreshCw className="h-5 w-5 animate-spin" />
           Loading bucket...
@@ -515,7 +515,7 @@ export default function BucketPage() {
 
   if (bucket?.locked) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4">
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-8">
         <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-6 text-center">
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
             <Lock className="h-6 w-6" />
@@ -554,7 +554,7 @@ export default function BucketPage() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-4xl px-4 py-8">
+    <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8">
       <MasterPinBar
         className="mb-6"
         modalOpen={masterModalOpen}
