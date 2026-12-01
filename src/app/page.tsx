@@ -1,16 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   FolderUp,
   Shuffle,
   ArrowRight,
-  Clock,
   ShieldCheck,
   Clipboard,
-  Trash2,
 } from "lucide-react";
+import MasterPinBar from "@/components/MasterPinBar";
 
 function generateRandomId(): string {
   const chars = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -24,18 +23,6 @@ function generateRandomId(): string {
 export default function HomePage() {
   const router = useRouter();
   const [bucketId, setBucketId] = useState("");
-  const [recentBuckets, setRecentBuckets] = useState<string[]>([]);
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("quickdrop_recent");
-      if (saved) {
-        setRecentBuckets(JSON.parse(saved));
-      }
-    } catch {
-      // ignore localStorage errors
-    }
-  }, []);
 
   const openBucket = (idToOpen: string) => {
     const clean = idToOpen
@@ -46,14 +33,6 @@ export default function HomePage() {
       .replace(/^-|-$/g, "");
 
     const target = clean || generateRandomId();
-
-    try {
-      const updated = [target, ...recentBuckets.filter((b) => b !== target)].slice(0, 6);
-      localStorage.setItem("quickdrop_recent", JSON.stringify(updated));
-    } catch {
-      // ignore
-    }
-
     router.push(`/b/${target}`);
   };
 
@@ -62,17 +41,10 @@ export default function HomePage() {
     openBucket(bucketId);
   };
 
-  const clearRecent = () => {
-    setRecentBuckets([]);
-    try {
-      localStorage.removeItem("quickdrop_recent");
-    } catch {
-      // ignore
-    }
-  };
-
   return (
     <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-4 py-12">
+      <MasterPinBar className="mb-8" />
+
       <div className="mb-8 text-center">
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-400 ring-1 ring-indigo-500/30">
           <FolderUp className="h-7 w-7" />
@@ -123,35 +95,6 @@ export default function HomePage() {
             </button>
           </div>
         </form>
-
-        {recentBuckets.length > 0 && (
-          <div className="mt-6 border-t border-zinc-800 pt-5">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-zinc-400">
-                <Clock className="h-3.5 w-3.5" />
-                Recent Buckets
-              </span>
-              <button
-                onClick={clearRecent}
-                className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-red-400"
-              >
-                <Trash2 className="h-3 w-3" />
-                Clear
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {recentBuckets.map((id) => (
-                <button
-                  key={id}
-                  onClick={() => openBucket(id)}
-                  className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-indigo-500/50 hover:text-indigo-300"
-                >
-                  /b/{id}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
 
       <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -177,6 +120,7 @@ export default function HomePage() {
           </p>
         </div>
       </div>
+      <div className="text-center"><p>Build by APCREATIONZ</p></div>
     </main>
   );
 }

@@ -5,6 +5,10 @@ export const metadata: Metadata = {
   title: "QuickDrop — Personal Bucket & Shared Clipboard",
   description:
     "Upload files, share notes, and access everything from any device using a simple Bucket ID.",
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export default function RootLayout({

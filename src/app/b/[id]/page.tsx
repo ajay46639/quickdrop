@@ -19,6 +19,7 @@ import {
   Unlock,
   UploadCloud,
 } from "lucide-react";
+import MasterPinBar from "@/components/MasterPinBar";
 
 interface BucketFile {
   id: string;
@@ -53,7 +54,14 @@ export default function BucketPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // PIN states
+  // Master PIN states
+  const [masterUnlocked, setMasterUnlocked] = useState<boolean | null>(null);
+  const [masterModalOpen, setMasterModalOpen] = useState(false);
+  const [masterPromptReason, setMasterPromptReason] = useState<string | null>(null);
+  const [masterRefreshTrigger, setMasterRefreshTrigger] = useState(0);
+  const pendingActionRef = useRef<(() => void) | null>(null);
+
+  // Per-bucket PIN states
   const [pin, setPin] = useState("");
   const [unlockInput, setUnlockInput] = useState("");
   const [newPinInput, setNewPinInput] = useState("");
@@ -74,6 +82,57 @@ export default function BucketPage() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState("");
+
+  const handleMasterStatusChange = useCallback((unlocked: boolean) => {
+    setMasterUnlocked(unlocked);
+  }, []);
+
+  const openMasterUnlockModal = useCallback(
+    (reason: string, retryAction?: () => void) => {
+      pendingActionRef.current = retryAction ?? null;
+      setMasterPromptReason(reason);
+      setMasterModalOpen(true);
+    },
+    []
+  );
+
+  const handleMasterModalOpenChange = useCallback((open: boolean) => {
+    setMasterModalOpen(open);
+    if (!open) {
+      setMasterPromptReason(null);
+      pendingActionRef.current = null;
+    }
+  }, []);
+
+  const handleMasterUnlocked = useCallback(() => {
+    setError(null);
+    setMasterUnlocked(true);
+    const action = pendingActionRef.current;
+    pendingActionRef.current = null;
+    if (action) {
+      action();
+    }
+  }, []);
+
+  const requireMasterOrPrompt = useCallback(
+    (reason: string, retryAction?: () => void): boolean => {
+      if (masterUnlocked === false) {
+        openMasterUnlockModal(reason, retryAction);
+        return false;
+      }
+      return true;
+    },
+    [masterUnlocked, openMasterUnlockModal]
+  );
+
+  const handleUnauthorizedResponse = useCallback(
+    (reason: string, retryAction?: () => void) => {
+      setMasterUnlocked(false);
+      setMasterRefreshTrigger((c) => c + 1);
+      openMasterUnlockModal(reason, retryAction);
+    },
+    [openMasterUnlockModal]
+  );
 
   const fetchBucket = useCallback(
     async (activePin: string) => {
@@ -128,7 +187,16 @@ export default function BucketPage() {
     await fetchBucket(unlockInput);
   };
 
-  const handleSaveNote = async () => {
+  const handleSaveNote = async (skipPreflight = false) => {
+    if (
+      !skipPreflight &&
+      !requireMasterOrPrompt("Unlock with Master PIN to save note", () => {
+        void handleSaveNote(true);
+      })
+    ) {
+      return;
+    }
+
     setSavingNote(true);
     setError(null);
     try {
@@ -140,6 +208,14 @@ export default function BucketPage() {
         },
         body: JSON.stringify({ text_note: note }),
       });
+
+      if (res.status === 401) {
+        handleUnauthorizedResponse("Unlock with Master PIN to save note", () => {
+          void handleSaveNote(true);
+        });
+        return;
+      }
+
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to save note");
       setNoteSaved(true);
@@ -151,7 +227,16 @@ export default function BucketPage() {
     }
   };
 
-  const handleSetExpiry = async (hours: number | null) => {
+  const handleSetExpiry = async (hours: number | null, skipPreflight = false) => {
+    if (
+      !skipPreflight &&
+      !requireMasterOrPrompt("Unlock with Master PIN to update expiry", () => {
+        void handleSetExpiry(hours, true);
+      })
+    ) {
+      return;
+    }
+
     setError(null);
     try {
       const expiresAt = hours
@@ -165,6 +250,14 @@ export default function BucketPage() {
         },
         body: JSON.stringify({ expires_at: expiresAt }),
       });
+
+      if (res.status === 401) {
+        handleUnauthorizedResponse("Unlock with Master PIN to update expiry", () => {
+          void handleSetExpiry(hours, true);
+        });
+        return;
+      }
+
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to update expiry");
       await fetchBucket(pin);
@@ -173,7 +266,16 @@ export default function BucketPage() {
     }
   };
 
-  const handleUpdatePin = async (removePin = false) => {
+  const handleUpdatePin = async (removePin = false, skipPreflight = false) => {
+    if (
+      !skipPreflight &&
+      !requireMasterOrPrompt("Unlock with Master PIN to change bucket PIN", () => {
+        void handleUpdatePin(removePin, true);
+      })
+    ) {
+      return;
+    }
+
     setError(null);
     try {
       const res = await fetch(`/api/buckets/${encodeURIComponent(rawId)}`, {
@@ -186,6 +288,17 @@ export default function BucketPage() {
           new_pin: removePin ? "" : newPinInput.trim(),
         }),
       });
+
+      if (res.status === 401) {
+        handleUnauthorizedResponse(
+          "Unlock with Master PIN to change bucket PIN",
+          () => {
+            void handleUpdatePin(removePin, true);
+          }
+        );
+        return;
+      }
+
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to update PIN");
       const nextPin = removePin ? "" : newPinInput.trim();
@@ -198,7 +311,7 @@ export default function BucketPage() {
     }
   };
 
-  const uploadSingleFile = async (file: File) => {
+  const uploadSingleFile = async (file: File): Promise<"ok" | "unauthorized" | "error"> => {
     setUploading(true);
     setUploadProgress(0);
     setError(null);
@@ -220,6 +333,10 @@ export default function BucketPage() {
           }),
         }
       );
+
+      if (urlRes.status === 401) {
+        return "unauthorized";
+      }
 
       const urlData = await urlRes.json();
       if (!urlRes.ok) {
@@ -271,28 +388,68 @@ export default function BucketPage() {
         }
       );
 
+      if (saveRes.status === 401) {
+        return "unauthorized";
+      }
+
       const saveData = await saveRes.json();
       if (!saveRes.ok) {
         throw new Error(saveData.error || "Failed to register uploaded file");
       }
 
       await fetchBucket(pin);
+      return "ok";
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
+      return "error";
     } finally {
       setUploading(false);
       setUploadProgress(0);
     }
   };
 
+  const uploadFiles = async (files: File[], skipPreflight = false) => {
+    if (files.length === 0) return;
+
+    if (
+      !skipPreflight &&
+      !requireMasterOrPrompt("Unlock with Master PIN to upload files", () => {
+        void uploadFiles(files, true);
+      })
+    ) {
+      return;
+    }
+
+    for (let i = 0; i < files.length; i++) {
+      const result = await uploadSingleFile(files[i]);
+      if (result === "unauthorized") {
+        const remaining = files.slice(i);
+        handleUnauthorizedResponse(
+          "Unlock with Master PIN to upload files",
+          () => {
+            void uploadFiles(remaining, true);
+          }
+        );
+        return;
+      }
+    }
+  };
+
   const handleFilesSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
-    for (const file of Array.from(fileList)) {
-      await uploadSingleFile(file);
-    }
+    const files = Array.from(fileList);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
+    await uploadFiles(files);
+  };
+
+  const handleDropzoneClick = () => {
+    if (masterUnlocked === false) {
+      openMasterUnlockModal("Unlock with Master PIN to upload files");
+      return;
+    }
+    fileInputRef.current?.click();
   };
 
   const handleDownload = async (fileId: string) => {
@@ -311,7 +468,16 @@ export default function BucketPage() {
     }
   };
 
-  const handleDeleteFile = async (fileId: string) => {
+  const handleDeleteFile = async (fileId: string, skipPreflight = false) => {
+    if (
+      !skipPreflight &&
+      !requireMasterOrPrompt("Unlock with Master PIN to delete files", () => {
+        void handleDeleteFile(fileId, true);
+      })
+    ) {
+      return;
+    }
+
     try {
       const res = await fetch(
         `/api/buckets/${encodeURIComponent(rawId)}/files/${fileId}`,
@@ -320,6 +486,14 @@ export default function BucketPage() {
           headers: pin ? { "x-bucket-pin": pin } : {},
         }
       );
+
+      if (res.status === 401) {
+        handleUnauthorizedResponse("Unlock with Master PIN to delete files", () => {
+          void handleDeleteFile(fileId, true);
+        });
+        return;
+      }
+
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to delete file");
       await fetchBucket(pin);
@@ -381,6 +555,16 @@ export default function BucketPage() {
 
   return (
     <main className="mx-auto min-h-screen max-w-4xl px-4 py-8">
+      <MasterPinBar
+        className="mb-6"
+        modalOpen={masterModalOpen}
+        onModalOpenChange={handleMasterModalOpenChange}
+        onStatusChange={handleMasterStatusChange}
+        onUnlocked={handleMasterUnlocked}
+        promptReason={masterPromptReason}
+        refreshTrigger={masterRefreshTrigger}
+      />
+
       {/* Header */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-5">
         <div>
@@ -429,7 +613,16 @@ export default function BucketPage() {
           </button>
 
           <button
-            onClick={() => setShowPinModal((s) => !s)}
+            onClick={() => {
+              if (!showPinModal && masterUnlocked === false) {
+                openMasterUnlockModal(
+                  "Unlock with Master PIN to manage bucket settings",
+                  () => setShowPinModal(true)
+                );
+                return;
+              }
+              setShowPinModal((s) => !s);
+            }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
           >
             {bucket?.hasPin ? (
@@ -487,7 +680,7 @@ export default function BucketPage() {
               className="rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-xs text-white outline-none focus:border-indigo-500"
             />
             <button
-              onClick={() => handleUpdatePin(false)}
+              onClick={() => void handleUpdatePin(false)}
               disabled={newPinInput.trim().length < 4}
               className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
             >
@@ -495,7 +688,7 @@ export default function BucketPage() {
             </button>
             {bucket?.hasPin && (
               <button
-                onClick={() => handleUpdatePin(true)}
+                onClick={() => void handleUpdatePin(true)}
                 className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-300 hover:bg-red-500/20"
               >
                 Remove PIN
@@ -513,7 +706,7 @@ export default function BucketPage() {
             ].map((opt) => (
               <button
                 key={opt.label}
-                onClick={() => handleSetExpiry(opt.hours)}
+                onClick={() => void handleSetExpiry(opt.hours)}
                 className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-300 hover:border-indigo-500 hover:text-indigo-300"
               >
                 {opt.label}
@@ -533,9 +726,9 @@ export default function BucketPage() {
         onDrop={(e) => {
           e.preventDefault();
           setDragActive(false);
-          handleFilesSelected(e.dataTransfer.files);
+          void handleFilesSelected(e.dataTransfer.files);
         }}
-        onClick={() => fileInputRef.current?.click()}
+        onClick={handleDropzoneClick}
         className={`mb-6 cursor-pointer rounded-2xl border-2 border-dashed p-8 text-center transition ${
           dragActive
             ? "border-indigo-500 bg-indigo-500/10"
@@ -547,7 +740,7 @@ export default function BucketPage() {
           type="file"
           multiple
           className="hidden"
-          onChange={(e) => handleFilesSelected(e.target.files)}
+          onChange={(e) => void handleFilesSelected(e.target.files)}
         />
         <UploadCloud className="mx-auto mb-3 h-10 w-10 text-indigo-400" />
         <p className="text-sm font-medium text-white">
@@ -611,7 +804,7 @@ export default function BucketPage() {
                     <Download className="h-3.5 w-3.5" /> Download
                   </button>
                   <button
-                    onClick={() => handleDeleteFile(file.id)}
+                    onClick={() => void handleDeleteFile(file.id)}
                     className="inline-flex items-center rounded-lg border border-zinc-700 bg-zinc-950 p-1.5 text-zinc-400 hover:border-red-500/40 hover:text-red-400"
                     title="Delete file"
                   >
@@ -632,7 +825,7 @@ export default function BucketPage() {
             Shared Clipboard & Notes
           </h2>
           <button
-            onClick={handleSaveNote}
+            onClick={() => void handleSaveNote()}
             disabled={savingNote}
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
           >

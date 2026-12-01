@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { hashPin, normalizeBucketId, verifyPin } from "@/lib/security";
+import { verifyMasterSession } from "@/lib/masterAuth";
 
 export async function GET(
   req: NextRequest,
@@ -93,6 +94,13 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  if (!verifyMasterSession(req)) {
+    return NextResponse.json(
+      { error: "Master PIN required", code: "MASTER_PIN_REQUIRED" },
+      { status: 401 }
+    );
+  }
+
   try {
     const { id: rawId } = await context.params;
     const bucketId = normalizeBucketId(rawId);
